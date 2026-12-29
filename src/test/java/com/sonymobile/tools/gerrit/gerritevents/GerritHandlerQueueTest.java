@@ -27,6 +27,7 @@ public class GerritHandlerQueueTest {
 
     private GerritHandler handler;
     SlowEventListener listener;
+    private int posted;
 
     /**
      * Initialize.
@@ -57,6 +58,7 @@ public class GerritHandlerQueueTest {
         for (int i = 0; i < number; i++) {
             handler.post(new RefUpdated());
         }
+        posted += number;
 
     }
 
@@ -153,7 +155,9 @@ public class GerritHandlerQueueTest {
      * @throws InterruptedException if occurred
      */
     private void waitForEventsProcessed() throws InterruptedException {
-        while (handler.getQueueSize() > 0 || listener.counter.get() > 0) {
+        // An empty queue and no running listener is not enough: a worker may have taken an event
+        // from the queue without having reached the listener yet.
+        while (listener.processed.get() < posted) {
             Thread.sleep(100);
         }
     }
@@ -166,6 +170,7 @@ public class GerritHandlerQueueTest {
 
         private volatile int maxParallel = 0;
         private AtomicInteger counter = new AtomicInteger();
+        private AtomicInteger processed = new AtomicInteger();
 
         @Override
         public void gerritEvent(GerritEvent event) {
@@ -179,6 +184,7 @@ public class GerritHandlerQueueTest {
                 }
                 Thread.sleep(200);
                 c = counter.decrementAndGet();
+                processed.incrementAndGet();
             } catch (InterruptedException e) {
                 System.out.println("Ignore it");
             }
