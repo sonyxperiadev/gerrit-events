@@ -405,38 +405,54 @@ public class GerritRestQueryHandler extends GerritQueryHandler {
 
     /**
      * Converts a Gerrit REST API labels object to an SSH-format approvals JSONArray.
-     * REST format: {@code {"Code-Review": {"value": 1}, "Verified": {"value": -1}}}
+     * REST format: {@code {"Code-Review": {"all": [{"value": 1}, {"value": -1}]}}}
      * SSH format:  {@code [{"type": "Code-Review", "value": "1"}, ...]}
      *
      * @param labels the labels JSONObject from the REST API.
-     * @return a JSONArray of approval objects in SSH format.
+     * @return a JSONArray of non-zero approval objects in SSH format.
      */
     private static JSONArray convertLabelsToApprovals(JSONObject labels) {
         JSONArray approvals = new JSONArray();
         for (Object key : labels.keySet()) {
             String labelName = (String)key;
             JSONObject labelData = labels.getJSONObject(labelName);
-            JSONObject approval = new JSONObject();
-            approval.put("type", labelName);
-            // REST API labels have an 'all' array with the aggregate votes,
-            // e.g. {"all": [{"value": 1, "_account_id": 1000000}, ...]}
-            // Use the first entry as the current approval value.
             if (labelData.has("all")) {
                 JSONArray allVotes = labelData.getJSONArray("all");
-                if (allVotes.size() > 0) {
-                    approval.put("value",
-                            allVotes.getJSONObject(0).optString("value", "0"));
-                } else {
-                    approval.put("value", "0");
+                for (Object vote : allVotes) {
+                    if (vote instanceof JSONObject) {
+                        addApproval(approvals, labelName,
+                                ((JSONObject)vote).optString("value", null));
+                    }
                 }
             } else if (labelData.has("value")) {
-                approval.put("value", labelData.optString("value", "0"));
-            } else {
-                approval.put("value", "0");
+                addApproval(approvals, labelName, labelData.optString("value", null));
             }
-            approvals.add(approval);
         }
         return approvals;
+    }
+
+    /**
+     * Adds a non-zero numeric vote to the approvals array.
+     *
+     * @param approvals the approvals array.
+     * @param labelName the label name.
+     * @param value the vote value as a string.
+     */
+    private static void addApproval(JSONArray approvals, String labelName, String value) {
+        if (value == null || value.isEmpty()) {
+            return;
+        }
+        try {
+            if (Integer.parseInt(value) == 0) {
+                return;
+            }
+        } catch (NumberFormatException ex) {
+            return;
+        }
+        JSONObject approval = new JSONObject();
+        approval.put("type", labelName);
+        approval.put("value", value);
+        approvals.add(approval);
     }
 
     /**

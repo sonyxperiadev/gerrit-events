@@ -289,6 +289,86 @@ public class GerritRestQueryHandlerTest {
     }
 
     /**
+     * Tests conversion of all non-zero votes in a Gerrit labels all array.
+     */
+    @Test
+    public void testConvertApprovalsFromAllVotes() throws Exception {
+        JSONObject rest = createChangeWithLabels("""
+                {
+                  "Code-Review": {"all": [{"value": 0}, {"value": 2}, {"value": -1}]},
+                  "Verified": {"all": [{"value": 0}, {"value": 1}]}
+                }""");
+
+        JSONObject q = handler.convertSingleChange(rest);
+
+        JSONArray approvals = q.getJSONObject("currentPatchSet").getJSONArray("approvals");
+        assertEquals(3, approvals.size());
+        assertEquals("2", approvalValue(approvals, "Code-Review", "2"));
+        assertEquals("-1", approvalValue(approvals, "Code-Review", "-1"));
+        assertEquals("1", approvalValue(approvals, "Verified", "1"));
+    }
+
+    /**
+     * Tests conversion of a single label value when no all array is present.
+     */
+    @Test
+    public void testConvertApprovalSingleValueFallback() throws Exception {
+        JSONObject rest = createChangeWithLabels("{\"Verified\": {\"value\": -1}}");
+
+        JSONObject q = handler.convertSingleChange(rest);
+
+        JSONArray approvals = q.getJSONObject("currentPatchSet").getJSONArray("approvals");
+        assertEquals(1, approvals.size());
+        assertEquals("Verified", approvals.getJSONObject(0).getString("type"));
+        assertEquals("-1", approvals.getJSONObject(0).getString("value"));
+    }
+
+    /**
+     * Creates a minimal REST change with the provided labels JSON.
+     *
+     * @param labelsJson the labels JSON object.
+     * @return the REST change.
+     */
+    private JSONObject createChangeWithLabels(String labelsJson) {
+        JSONObject rest = new JSONObject();
+        rest.put("id", "proj~master~Ilabels");
+        rest.put("change_id", "Ilabels");
+        rest.put("project", "proj");
+        rest.put("branch", "master");
+        rest.put("_number", 10);
+        rest.put("subject", "Labels");
+        rest.put("status", "NEW");
+        rest.put("labels", JSONObject.fromObject(labelsJson));
+        rest.put("current_revision", "rev1");
+        JSONObject revObj = new JSONObject();
+        revObj.put("_number", 1);
+        revObj.put("ref", "refs/changes/10/1");
+        JSONObject revisions = new JSONObject();
+        revisions.put("rev1", revObj);
+        rest.put("revisions", revisions);
+        return rest;
+    }
+
+    /**
+     * Finds an approval by label name and value.
+     *
+     * @param approvals the approvals array.
+     * @param type the label type.
+     * @param expectedValue the expected value.
+     * @return the matching value.
+     */
+    private static String approvalValue(JSONArray approvals, String type, String expectedValue) {
+        for (int i = 0; i < approvals.size(); i++) {
+            JSONObject approval = approvals.getJSONObject(i);
+            if (type.equals(approval.getString("type"))
+                    && expectedValue.equals(approval.getString("value"))) {
+                return approval.getString("value");
+            }
+        }
+        return null;
+    }
+
+    /**
      * Tests that the query methods override the superclass SSH methods.
      */
     @Test
